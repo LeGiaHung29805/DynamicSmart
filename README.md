@@ -1,132 +1,122 @@
 <h1 align="center">DynamicMart</h1>
-<p align="center"><strong>Nền tảng thương mại điện tử B2C đa ngành hàng</strong><br>
-Storefront, trang quản trị và trợ lý mua sắm tiếng Việt dùng RAG.</p>
+<p align="center"><strong>Nền tảng bán lẻ trực tuyến đa ngành</strong><br>
+Từ khám phá sản phẩm đến vận hành đơn hàng, với trợ lý mua sắm tiếng Việt dùng RAG.</p>
 
 <p align="center">
   <a href="#tổng-quan">Tổng quan</a> ·
-  <a href="#trải-nghiệm-sản-phẩm">Demo</a> ·
-  <a href="#kiến-trúc-hệ-thống">Kiến trúc</a> ·
+  <a href="#demo-sản-phẩm">Demo</a> ·
+  <a href="#kiến-trúc-và-công-nghệ">Kiến trúc</a> ·
   <a href="#trợ-lý-mua-sắm-rag">Trợ lý RAG</a> ·
-  <a href="#chạy-demo-local">Chạy demo</a>
+  <a href="#chạy-local">Chạy local</a>
 </p>
 
 ## Tổng quan
 
-DynamicMart mô phỏng cách một cửa hàng bán lẻ đa ngành vận hành, từ lúc khách chọn sản phẩm đến khi đội ngũ xử lý đơn hàng. Dự án có hai giao diện trong cùng ứng dụng web.
+DynamicMart là ứng dụng thương mại điện tử B2C cho một cửa hàng đa ngành. Người mua có thể tìm sản phẩm theo danh mục và thuộc tính, chọn biến thể, áp dụng voucher, lấy báo giá giao hàng từ GHN và thanh toán bằng COD hoặc VNPay Sandbox. Sau khi đặt hàng, khu vực tài khoản hỗ trợ theo dõi đơn, quản lý địa chỉ và đánh giá sản phẩm.
 
-| Đối tượng | Luồng chính |
-| --- | --- |
-| **Khách mua hàng** | Tìm và lọc sản phẩm, chọn biến thể theo màu hoặc kích cỡ, áp dụng voucher, lấy báo giá giao hàng GHN và thanh toán bằng COD hoặc VNPay Sandbox. Khu vực tài khoản hỗ trợ theo dõi đơn, quản lý địa chỉ, danh sách yêu thích và đánh giá. |
-| **Quản trị viên** | Quản lý danh mục, thuộc tính, sản phẩm và tồn kho theo SKU. Theo dõi khuyến mại, đơn hàng, giao dịch thanh toán, phản hồi khách và báo cáo bán hàng. |
+Trang quản trị `/admin` phục vụ công việc vận hành hàng ngày, gồm quản lý danh mục, sản phẩm và tồn kho theo SKU, thiết lập khuyến mại, xử lý đơn, theo dõi thanh toán, phản hồi khách và xem báo cáo. Trợ lý mua sắm tích hợp trong storefront giúp khách tìm mặt hàng và giải đáp chính sách ngay khi đang duyệt sản phẩm.
 
-Trợ lý mua sắm nằm ngay trong storefront. Khách có thể hỏi về chính sách đổi trả hoặc kiểm tra một mẫu sản phẩm cụ thể mà vẫn ở trong luồng mua hàng.
-
-## Trải nghiệm sản phẩm
+## Demo sản phẩm
 
 <p align="center">
-  <a href="docs/media/catalog.webp"><img src="docs/media/catalog.webp" width="49%" alt="Danh mục điện tử của DynamicMart với bộ lọc, thẻ sản phẩm, giá và tình trạng còn hàng"></a>
-  <a href="docs/media/product.webp"><img src="docs/media/product.webp" width="49%" alt="Trang Dynamic Phone Pro với lựa chọn màu đen, dung lượng 128 GB, giá và tồn theo SKU"></a>
+  <a href="docs/media/catalog.webp"><img src="docs/media/catalog.webp" width="68%" alt="Danh mục điện tử trên desktop với tìm kiếm, bộ lọc, giá và tình trạng hàng"></a>
+  <a href="docs/media/product-mobile.webp"><img src="docs/media/product-mobile.webp" width="23%" alt="Trang Dynamic Phone Pro trên mobile, hiển thị giá và bộ chọn màu"></a>
 </p>
 
-*Ảnh từ bản demo local. Bên trái là danh mục điện tử. Bên phải là trang chi tiết Dynamic Phone Pro sau khi chọn bản đen 128 GB. Bấm vào ảnh để xem kích thước đầy đủ.*
+*Danh mục trên desktop và chi tiết sản phẩm trên mobile. Hình ảnh được chụp từ ứng dụng chạy local.*
 
 <details>
-<summary>Xem GIF duyệt danh mục và chọn biến thể</summary>
+<summary>Xem GIF chọn biến thể trên storefront</summary>
 
-![GIF mở Dynamic Phone Pro từ danh mục điện tử, rồi đổi từ bản đen 128 GB sang bản xanh 256 GB để xem giá và tồn cập nhật](docs/media/shopping-demo.gif)
+![Duyệt danh mục điện tử, mở Dynamic Phone Pro, chọn bản đen 128 GB rồi chuyển sang bản xanh 256 GB](docs/media/shopping-demo.gif)
+
+Chuyển biến thể làm thay đổi SKU, giá và số lượng khả dụng hiển thị trên trang. [Ảnh chi tiết trên desktop](docs/media/product.webp)
 
 </details>
 
-## Kiến trúc hệ thống
+## Kiến trúc và công nghệ
 
 ```mermaid
 flowchart TB
-    UI["Next.js<br/>Storefront · Quản trị"] --> GW["Spring Cloud Gateway MVC"]
-    GW --> SHOP["Identity · Catalog · Cart"]
-    GW --> ORD["Order · Payment"]
+    WEB["Next.js<br/>Storefront · Quản trị"] --> GW["Spring Cloud Gateway MVC"]
+    GW --> ID["Identity"]
+    GW --> CAT["Catalog · Cart"]
+    GW --> ORDER["Order · Payment"]
     GW --> OPS["Engagement · Notification · Reporting"]
-    GW --> AI["FastAPI<br/>Trợ lý RAG"]
-    AI -->|Giá và tồn theo SKU| SHOP
-    AI --> RET["Qdrant · BM25 · Ollama"]
-    SHOP --> DB[("PostgreSQL<br/>Dữ liệu theo dịch vụ")]
-    ORD --> DB
-    OPS --> DB
-    ORD --> BUS["RabbitMQ"]
-    BUS --> OPS
+    GW --> AI["FastAPI · Trợ lý RAG"]
+    AI -->|Tra cứu giá và tồn| CAT
+    AI --> Q["Qdrant · BM25 · Ollama"]
+    ID --> PG[("PostgreSQL<br/>Dữ liệu theo dịch vụ")]
+    CAT --> PG
+    ORDER --> PG
+    OPS --> PG
+    ORDER --> MQ["RabbitMQ"]
+    MQ --> OPS
 
-    classDef web fill:#d1fae5,stroke:#059669,color:#064e3b;
-    classDef api fill:#dbeafe,stroke:#2563eb,color:#172554;
+    classDef frontend fill:#d1fae5,stroke:#059669,color:#064e3b;
+    classDef service fill:#dbeafe,stroke:#2563eb,color:#172554;
     classDef data fill:#fef3c7,stroke:#d97706,color:#78350f;
-    classDef assistant fill:#ede9fe,stroke:#7c3aed,color:#3b0764;
-    class UI web;
-    class GW,SHOP,ORD,OPS api;
-    class DB,BUS data;
-    class AI,RET assistant;
+    classDef rag fill:#ede9fe,stroke:#7c3aed,color:#3b0764;
+    class WEB frontend;
+    class GW,ID,CAT,ORDER,OPS service;
+    class PG,MQ data;
+    class AI,Q rag;
 ```
 
 ### Frontend
 
-Ứng dụng dùng **Next.js App Router** và **React** cho cả storefront lẫn trang quản trị `/admin`. Các trang như chi tiết sản phẩm tải dữ liệu ở server. Bộ lọc, chọn SKU, checkout và widget chat dùng Client Components để cập nhật giao diện khi khách thao tác. Mã theo nghiệp vụ nằm trong `src/features`. Từ trình duyệt, các yêu cầu `/api/*` dùng cùng origin với storefront và được Next.js chuyển đến Gateway.
-
-| Công nghệ | Lý do sử dụng |
+| Công nghệ | Vai trò trong DynamicMart |
 | --- | --- |
-| **Next.js 16 · React 19** | Kết hợp trang sản phẩm render ở server với các phần tương tác phía trình duyệt. Tái sử dụng layout và component giữa hai khu vực. |
-| **TypeScript** | Định kiểu payload API và trạng thái UI, đặc biệt ở các luồng nhiều dữ liệu như biến thể, giỏ hàng và thanh toán. |
-| **Tailwind CSS 4** | Giữ hệ thống màu, khoảng cách và bố cục responsive nhất quán giữa storefront và trang quản trị. |
+| **Next.js 16 App Router · React 19** | Trang chi tiết sản phẩm lấy dữ liệu ở server để hiển thị nội dung khi tải trang. Client Components xử lý bộ chọn biến thể, thao tác giỏ hàng, checkout và chat. Storefront và admin có layout riêng trong cùng ứng dụng. |
+| **TypeScript** | Định kiểu dữ liệu từ API và trạng thái giao diện, giúp theo dõi các trường SKU, tổng tiền và trạng thái thanh toán qua nhiều bước checkout. |
+| **Tailwind CSS 4** | Dùng chung hệ thống màu, khoảng cách và breakpoint cho storefront responsive và các màn hình quản trị. |
 
-[Mã nguồn frontend](dynamicmart-frontend/) · [Cấu trúc các module giao diện](dynamicmart-frontend/src/features/README.md)
+Các module nghiệp vụ nằm trong `src/features`. Trình duyệt gọi `/api/*` cùng origin, sau đó Next.js chuyển tiếp các yêu cầu đến Gateway. [Mã nguồn frontend](dynamicmart-frontend/) · [Cách tổ chức module](dynamicmart-frontend/src/features/README.md)
 
 ### Backend
 
-Backend chia theo nghiệp vụ. **Identity** quản lý tài khoản và quyền. **Catalog** sở hữu danh mục, SKU, giá và tồn kho. **Cart** quản lý giỏ và voucher. **Order** điều phối checkout và trạng thái đơn. **Payment** xử lý COD, VNPay Sandbox và báo giá GHN. **Engagement**, **Notification** và **Reporting** phụ trách tương tác khách hàng, thông báo và báo cáo. AI Assistant chạy riêng dưới dạng dịch vụ Python.
-
-Khi checkout, backend xác nhận giá và giữ tồn với Catalog, kiểm tra voucher với Cart, rồi lưu bản chụp đơn hàng. Order dùng Saga để giải phóng phần đã giữ khi một bước thất bại. Transactional Outbox lưu sự kiện cùng giao dịch dữ liệu để có thể phát lại qua RabbitMQ nếu bước gửi thất bại. Consumer dùng mã sự kiện để xử lý an toàn khi nhận lần nữa.
-
-| Công nghệ | Lý do sử dụng |
+| Công nghệ | Vai trò trong DynamicMart |
 | --- | --- |
-| **Java 17 · Spring Boot · Spring Security** | Dùng transaction cho nghiệp vụ đơn và tồn kho, đồng thời áp dụng xác thực JWT và phân quyền ở API. |
-| **Spring Cloud Gateway MVC** | Cung cấp một điểm truy cập HTTP cho frontend, định tuyến request theo dịch vụ và áp dụng chính sách truy cập tập trung. |
-| **PostgreSQL · Flyway** | Lưu dữ liệu giao dịch và ràng buộc theo từng dịch vụ, với migration có phiên bản để tái lập schema ở các môi trường. |
-| **RabbitMQ** | Tách việc phát thông báo và cập nhật báo cáo khỏi request đồng bộ của khách mua hàng. |
+| **Java 17 · Spring Boot** | Tách nghiệp vụ thành các dịch vụ có ranh giới dữ liệu rõ ràng. Catalog quản lý sản phẩm, giá và tồn. Cart quản lý giỏ và voucher. Order điều phối checkout. Payment xử lý thanh toán và báo giá GHN. |
+| **Spring Cloud Gateway MVC · Spring Security** | Định tuyến HTTP từ web qua một điểm vào. Identity cấp JWT, còn chính sách bảo mật giới hạn quyền trên các API dành cho khách, quản trị và dịch vụ nội bộ. |
+| **PostgreSQL · Flyway** | Lưu dữ liệu giao dịch theo từng dịch vụ. Flyway quản lý phiên bản schema để tái lập cơ sở dữ liệu giữa các môi trường. |
+| **RabbitMQ · Transactional Outbox** | Lưu sự kiện cùng giao dịch trước khi gửi. Các consumer xử lý thông báo và dữ liệu báo cáo ngoài luồng request của khách, với cơ chế chống xử lý trùng khi nhận lại sự kiện. |
 
-[API Gateway](api-gateway/) · [Danh sách dịch vụ](services/) · [Hợp đồng tích hợp](contracts/) · [Runbook Order Service](docs/ORDER_SERVICE_RUNBOOK.md)
+Trong checkout, Order điều phối giữ tồn với Catalog, kiểm tra voucher với Cart và lưu thông tin đơn tại thời điểm đặt. Saga gọi bước bù trừ để giải phóng tài nguyên đã giữ nếu một bước thất bại. [API Gateway](api-gateway/) · [Danh sách dịch vụ](services/) · [Hợp đồng tích hợp](contracts/) · [Runbook Order](docs/ORDER_SERVICE_RUNBOOK.md)
 
 ## Trợ lý mua sắm RAG
 
-Widget Next.js gửi câu hỏi tiếng Việt qua Gateway đến **FastAPI**. Trợ lý có hai đường lấy dữ liệu. Câu hỏi chính sách truy xuất tài liệu đã lập chỉ mục. Câu hỏi về mặt hàng truy vấn Catalog để lấy trạng thái mới nhất của biến thể.
+Widget gửi câu hỏi tiếng Việt qua Spring Cloud Gateway đến **FastAPI**. Truy xuất tài liệu phục vụ các câu hỏi chính sách. Dữ liệu giá, khuyến mại và tồn kho được đọc từ Catalog ở thời điểm hỏi.
 
 <p align="center">
-  <a href="docs/media/assistant-demo.gif"><img src="docs/media/assistant-demo.gif" width="660" alt="GIF trợ lý trả thẻ Dynamic Phone Pro có giá và tình trạng còn hàng, sau đó giải đáp thời hạn đổi trả 7 ngày"></a>
+  <a href="docs/media/assistant-demo.gif"><img src="docs/media/assistant-demo.gif" width="420" alt="Trợ lý giải đáp thời hạn đổi trả 7 ngày rồi trả thẻ Dynamic Phone Pro với giá và tình trạng còn hàng"></a>
 </p>
 
-*GIF từ bản demo local, gồm tra cứu giá và tình trạng hàng của Dynamic Phone Pro, sau đó hỏi về thời hạn đổi trả.*
+*Hai lượt hỏi từ widget local. API của lượt đổi trả trả kèm nguồn `chinh-sach-doi-tra.md`. Lượt tìm theo tên hiển thị thẻ sản phẩm lấy từ Catalog.*
 
-| Thành phần | Cách triển khai và lý do sử dụng |
+| Thành phần | Cách triển khai |
 | --- | --- |
-| **Truy xuất chính sách** | Qdrant tìm đoạn liên quan theo embedding từ `qwen3-embedding:0.6b`. BM25 giữ độ khớp cho từ khóa, tên riêng và điều khoản. Reciprocal Rank Fusion hợp nhất hai bảng xếp hạng. Cross-encoder `bge-reranker-v2-m3` xếp hạng lại trong các trường hợp cần thêm độ chính xác. |
-| **Tạo câu trả lời có nguồn** | FAQ trích xuất trực tiếp từ tài liệu. Với câu hỏi tổng hợp, `qwen3:1.7b` qua Ollama chọn câu nguồn theo JSON có cấu trúc. FastAPI xác thực lựa chọn trước khi trả lời và gắn file, mã đoạn cho từng khẳng định. Ollama cho phép tái lập demo với model chạy cục bộ. |
-| **Giá và tồn theo biến thể** | Chỉ mục tìm ứng viên sản phẩm theo ngữ nghĩa. Ở mỗi lượt hỏi, Catalog cung cấp giá, khuyến mại và tồn khả dụng theo SKU. Thẻ sản phẩm dẫn tới biến thể đúng trên storefront. |
-| **Guardrails và giám sát** | Assistant kiểm tra đầu vào, giới hạn thời gian chờ và số yêu cầu đồng thời. Khi model chat gián đoạn, hệ thống có thể trả đoạn trích có nguồn. Khi Catalog gián đoạn, chatbot báo chưa xác minh được giá và tồn. `/ready` kiểm tra phụ thuộc RAG, còn `/metrics` ghi nhận độ trễ, cache, fallback và yêu cầu bị chặn. |
+| **Truy xuất và xếp hạng** | Qdrant tìm đoạn gần nghĩa bằng embedding `qwen3-embedding:0.6b`, còn BM25 giữ độ khớp cho từ khóa và điều khoản. Reciprocal Rank Fusion kết hợp hai kết quả. Cross-encoder `bge-reranker-v2-m3` chấm lại các ứng viên khi cần. Truy xuất áp dụng bộ lọc tenant. |
+| **Trả lời có căn cứ** | FAQ trích xuất từ tài liệu. Câu cần tổng hợp dùng Ollama chạy `qwen3:1.7b` để chọn câu nguồn. FastAPI kiểm tra lựa chọn và gắn file, mã đoạn theo từng khẳng định trong phản hồi API. |
+| **Tra cứu thương mại** | Chỉ mục ngữ nghĩa xác định sản phẩm ứng viên. Catalog cung cấp giá, khuyến mại và tồn khả dụng. Luồng truy vấn biến thể kiểm tra SKU hoặc thuộc tính trước khi trả giá và tồn tương ứng. |
+| **Guardrails và vận hành** | Kiểm tra đầu vào, giới hạn đồng thời và thời gian chờ. Khi model lỗi, Assistant có thể trả đoạn trích đã truy xuất. Khi Catalog lỗi, hệ thống báo chưa xác minh được giá và tồn. `/ready` kiểm tra phụ thuộc RAG, còn `/metrics` theo dõi độ trễ, cache, fallback và yêu cầu bị chặn. |
 
-Thử hỏi **“Thời hạn gửi yêu cầu đổi trả là bao lâu?”** để xem chính sách **7 ngày kể từ khi nhận hàng**. API trả thêm thông tin nguồn cho câu trả lời chính sách. Câu **“Áo thun Canvas QA màu đen size M còn hàng không?”** nằm trong bộ eval tích hợp, với biến thể đen hết hàng và biến thể trắng còn hàng.
+### Kết quả eval local
 
-### Đánh giá Assistant
-
-| Phạm vi | Kết quả local | Tái lập |
+| Bộ kiểm thử | Kết quả đã ghi nhận | Tái lập |
 | --- | --- | --- |
-| RAG qua Gateway, Ollama và Qdrant Server | **24/24 ca đạt**, gồm **13/13** câu tìm đúng file nguồn kỳ vọng. P95 **2,94 giây** với request tuần tự sau lượt làm nóng. | [Eval RAG](services/ai-assistant-service/eval_chat.py) · [Bộ câu hỏi](services/ai-assistant-service/eval_cases.jsonl) |
-| Tích hợp và giả lập lỗi dịch vụ | **20/20 ca đạt**, gồm hết hàng theo biến thể, giá hoặc tồn thay đổi giữa hai lượt, timeout và phục hồi khi dịch vụ phụ thuộc gián đoạn. | [Eval tích hợp](services/ai-assistant-service/eval_resilience.py) |
-| Kiểm thử tự động Assistant | **46 ca đạt**, gồm cách ly dữ liệu theo tenant, guardrails, hợp đồng Catalog và ưu tiên chính sách hiện hành. | [Bộ test](services/ai-assistant-service/tests/) |
+| RAG qua Gateway, Ollama và Qdrant Server | **24/24 ca đạt**, **13/13** câu có nguồn kỳ vọng tìm đúng file. P95 **2,94 giây** với yêu cầu tuần tự sau lượt làm nóng. | [Script eval](services/ai-assistant-service/eval_chat.py) · [Bộ câu hỏi](services/ai-assistant-service/eval_cases.jsonl) |
+| Tích hợp và giả lập lỗi dịch vụ | **20/20 ca đạt**, gồm hết hàng theo biến thể, đổi giá hoặc tồn giữa hai lượt hỏi, timeout và phục hồi dịch vụ. | [Script eval tích hợp](services/ai-assistant-service/eval_resilience.py) |
+| Kiểm thử tự động | **46 ca đạt**, gồm cách ly tenant, guardrails, hợp đồng Catalog và chính sách đổi trả hiện hành. | [Bộ test](services/ai-assistant-service/tests/) |
 
-Các số liệu phản ánh lần chạy trên stack local cô lập. Kiểm thử tải trên staging vẫn cần được xác nhận trước khi phát hành.
+Phép đo dùng môi trường local cô lập. Trạng thái phát hành còn phụ thuộc vào kiểm thử tải trên staging.
 
-[Kiến trúc và API của trợ lý](docs/ai-assistant-rag.md) · [Chạy Assistant và các bộ kiểm thử](services/ai-assistant-service/README.md) · [Kết quả từng ca](docs/ai-assistant-evaluation.json)
+[Kiến trúc và API chatbot](docs/ai-assistant-rag.md) · [Hướng dẫn Assistant](services/ai-assistant-service/README.md) · [Kết quả từng ca](docs/ai-assistant-evaluation.json)
 
-## Chạy demo local
+## Chạy local
 
-1. Chuẩn bị **JDK 17**, **PostgreSQL** và **RabbitMQ**. Dùng các bản `.env.example` làm mẫu cho cấu hình riêng. Từ thư mục gốc chạy `.\run-backend.ps1`. Gateway mặc định ở cổng `8080`. Xem cách nạp dữ liệu và bật tích hợp ở [hướng dẫn seed local](docs/LOCAL_DEMO_SEED.md) và [cấu hình VNPay, GHN](docs/payment-providers-setup.md).
-
-2. Chuẩn bị **Python 3.12**, **Docker Compose** và khởi động **Ollama**. Mở terminal tại thư mục gốc để chạy Assistant.
+1. **Backend.** Chuẩn bị JDK 17, PostgreSQL và RabbitMQ. Tạo cấu hình từ các bản `.env.example`, nạp dữ liệu demo và chạy `.\run-backend.ps1` ở thư mục gốc. Gateway mặc định ở cổng `8080`. [Nạp dữ liệu demo](docs/LOCAL_DEMO_SEED.md) · [Thiết lập VNPay và GHN](docs/payment-providers-setup.md)
+2. **Assistant.** Khởi động Ollama và Docker, rồi chạy các lệnh sau từ thư mục gốc với Python 3.12.
 
    ```powershell
    Set-Location services/ai-assistant-service
@@ -138,9 +128,9 @@ Các số liệu phản ánh lần chạy trên stack local cô lập. Kiểm th
    .\.venv\Scripts\python.exe run.py
    ```
 
-   [Hướng dẫn cấu hình Assistant](services/ai-assistant-service/README.md) có các biến môi trường cho Ollama, Qdrant, Catalog và lệnh tải trước cross-encoder.
+   [Cấu hình dịch vụ và tải trước reranker](services/ai-assistant-service/README.md)
 
-3. Chuẩn bị **Node.js 20.9 trở lên** và npm. Mở terminal khác tại thư mục gốc để khởi chạy frontend.
+3. **Frontend.** Dùng Node.js 20.9 trở lên và mở một terminal khác tại thư mục gốc.
 
    ```powershell
    Set-Location dynamicmart-frontend
@@ -149,4 +139,4 @@ Các số liệu phản ánh lần chạy trên stack local cô lập. Kiểm th
    npm run dev
    ```
 
-   Mở `http://localhost:3000` cho storefront hoặc `/admin` cho khu vực quản trị. Chọn biểu tượng chat ở góc dưới của storefront để thử trợ lý. Nếu Gateway chạy ở cổng khác, sửa `API_GATEWAY_INTERNAL_URL` trong `.env.local` rồi khởi động lại Next.js.
+   Mở `http://localhost:3000` để xem storefront, `/admin` để vào trang quản trị, hoặc nút chat ở góc storefront để thử trợ lý. Cập nhật `API_GATEWAY_INTERNAL_URL` trong `.env.local` nếu Gateway dùng cổng khác.
