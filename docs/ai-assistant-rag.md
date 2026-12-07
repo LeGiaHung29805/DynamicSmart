@@ -24,7 +24,7 @@ Luồng runtime được tối ưu theo loại câu hỏi:
 ```text
 Tìm sản phẩm -> Catalog Service -> response trực tiếp
 FAQ/chính sách đơn giản -> embedding + Qdrant -> trích xuất có citation
-Câu hỏi so sánh/tổng hợp/tư vấn -> embedding + Qdrant -> Ollama streaming (khi bật synthesis)
+Câu hỏi so sánh/tổng hợp/tư vấn -> embedding + Qdrant -> Ollama -> kiểm tra câu trả lời
 ```
 
 FastAPI tái sử dụng kết nối HTTP và cache tối đa 128 embedding câu hỏi lặp lại. Embedding model
@@ -55,9 +55,9 @@ Frontend gọi Gateway:
 POST /api/v1/assistant/chat
 ```
 
-Giao diện DynamicMart dùng `POST /api/v1/assistant/chat/stream` (NDJSON) để hiển thị token
-ngay khi Ollama sinh nội dung. Endpoint JSON cũ tiếp tục được giữ cho client hiện tại và
-Fashion Ecommerce.
+Gateway chuyển tiếp cả hai endpoint chat. Giao diện DynamicMart dùng
+`POST /api/v1/assistant/chat/stream` (NDJSON) và hiển thị kết quả sau khi backend kiểm tra
+toàn bộ nội dung. Endpoint JSON tiếp tục phục vụ các client hiện có.
 
 Frontend chỉ trình bày nội dung trả lời và thẻ sản phẩm, giữ xuống dòng giữa các ý và không
 hiển thị citation. Trường `citations` vẫn được giữ trong contract làm metadata kỹ thuật để
@@ -82,9 +82,11 @@ tự. Nó chỉ được frontend giữ trong phiên trang hiện tại và gử
 nối tiếp. FastAPI không lưu lịch sử vào database hoặc Qdrant; nội dung nhạy cảm phổ biến bị
 lược bỏ trước khi dùng cho retrieval/prompt.
 
-Response gồm `reply`, `intent`, `query`, `products` và `citations`. Với câu hỏi tìm sản phẩm,
-AI Assistant tự lấy dữ liệu Catalog thời gian thực ở phía máy chủ; trường `products` do trình
-duyệt gửi không được dùng làm nguồn giá hoặc tồn kho của DynamicMart.
+Response gồm `reply`, `intent`, `query`, `products`, `citations`, `claims` và `answer_mode`.
+Mỗi câu trả lời từ kho tri thức có một mục `claims` tương ứng với câu nguồn, tên file và mã đoạn.
+Với câu hỏi tìm sản phẩm, AI Assistant đọc dữ liệu Catalog ở phía máy chủ. Khi khách xác định
+biến thể qua màu, kích cỡ hoặc SKU, giá và tồn khả dụng đến từ chính biến thể đó. Thẻ có
+`variant_id`, SKU và liên kết mở đúng biến thể.
 
 DynamicMart hiện đã dùng hai luồng dữ liệu:
 

@@ -6,6 +6,12 @@ import uuid
 from collections import Counter
 from qdrant_client import QdrantClient, models
 
+from app.rag.retrieval import (
+    BM25Index,
+    chunk_domain,
+    domain_match_score,
+    phrase_match_score,
+)
 from app.rag.types import Chunk, SearchResult
 
 
@@ -20,11 +26,12 @@ class QdrantVectorStore:
     ):
         self.collection_name = collection_name
         if url:
-            self.client = QdrantClient(url=url, api_key=api_key)
+            self.client = QdrantClient(url=url, api_key=api_key, timeout=5)
             self.mode = "server"
         else:
             self.client = QdrantClient(":memory:")
             self.mode = "memory"
+        self._sparse_indexes: dict[str, BM25Index] = {}
 
     def close(self) -> None:
         self.client.close()
@@ -49,16 +56,12 @@ class QdrantVectorStore:
         tenant_filter = models.Filter(
             must=[models.FieldCondition(key="tenant", match=models.MatchValue(value=tenant))]
         )
-        self.client.delete(
-            collection_name=self.collection_name,
-            points_selector=models.FilterSelector(filter=tenant_filter),
-            wait=True,
-        )
+        point_ids = [str(uuid.uuid5(uuid.NAMESPACE_URL, f"{tenant}:{chunk.chunk_id}")) for chunk in chunks]
         self.client.upsert(
             collection_name=self.collection_name,
             points=[
                 models.PointStruct(
-                    id=str(uuid.uuid5(uuid.NAMESPACE_URL, f"{tenant}:{chunk.chunk_id}")),
+                    id=point_id,
                     vector=embedding,
                     payload={
                         "tenant": tenant,
@@ -66,13 +69,22 @@ class QdrantVectorStore:
                         "source": chunk.source,
                         "title": chunk.title,
                         "content": chunk.content,
+                        "section": chunk.section,
+                        "domain": chunk_domain(chunk),
                         "provider": provider,
                     },
                 )
-                for chunk, embedding in zip(chunks, embeddings, strict=True)
+                for point_id, chunk, embedding in zip(point_ids, chunks, embeddings, strict=True)
             ],
             wait=True,
         )
+        tenant_filter.must_not = [models.HasIdCondition(has_id=point_ids)]
+        self.client.delete(
+            collection_name=self.collection_name,
+            points_selector=models.FilterSelector(filter=tenant_filter),
+            wait=True,
+        )
+        self._sparse_indexes[tenant] = BM25Index(chunks)
 
     def search(
         self,
@@ -81,23 +93,25 @@ class QdrantVectorStore:
         limit: int,
         query_text: str = "",
     ) -> list[SearchResult]:
-        if not self.client.collection_exists(self.collection_name):
+        sparse_index = self._sparse_indexes.get(tenant)
+        if sparse_index is None:
             return []
 
         tenant_filter = models.Filter(
             must=[models.FieldCondition(key="tenant", match=models.MatchValue(value=tenant))]
         )
+        candidate_limit = max(limit * 6, 24)
         response = self.client.query_points(
             collection_name=self.collection_name,
             query=query_embedding,
             query_filter=tenant_filter,
-            limit=max(limit * 4, limit),
+            limit=candidate_limit,
             with_payload=True,
             with_vectors=False,
         )
 
-        results: list[SearchResult] = []
-        for point in response.points:
+        dense_chunks: dict[str, tuple[Chunk, float, int]] = {}
+        for dense_rank, point in enumerate(response.points, start=1):
             payload = point.payload or {}
             chunk = Chunk(
                 tenant=str(payload.get("tenant", tenant)),
@@ -105,19 +119,51 @@ class QdrantVectorStore:
                 source=str(payload.get("source", "")),
                 title=str(payload.get("title", "")),
                 content=str(payload.get("content", "")),
+                section=str(payload.get("section", "")),
+                domain=str(payload.get("domain", "general")),
             )
-            lexical_score = score_lexical_match(query_text, f"{chunk.title} {chunk.content}")
-            score = (float(point.score) * 0.7) + (lexical_score * 0.3)
-            normalized_query = " ".join(_tokens(query_text))
-            asks_about_assistant = any(term in normalized_query for term in (
-                "tro ly", "chatbot", "gioi han", "ban co the lam gi",
-                "ban giup duoc gi", "ho tro nhung gi", "toi nen hoi gi",
-                "ban la ai", "day la gi",
-            ))
-            if "gioi-han-tro-ly" in chunk.source and not asks_about_assistant:
-                score -= 0.2
-            results.append(SearchResult(chunk=chunk, score=score))
-        ranked = sorted(results, key=lambda result: result.score, reverse=True)
+            dense_chunks[chunk.chunk_id] = (chunk, float(point.score), dense_rank)
+
+        sparse_hits = sparse_index.search(query_text, candidate_limit)
+        sparse_by_id = {
+            hit.chunk.chunk_id: (hit.chunk, hit.score, rank)
+            for rank, hit in enumerate(sparse_hits, start=1)
+        }
+        candidate_ids = set(dense_chunks) | set(sparse_by_id)
+        results: list[SearchResult] = []
+        for chunk_id in candidate_ids:
+            dense = dense_chunks.get(chunk_id)
+            sparse = sparse_by_id.get(chunk_id)
+            chunk = dense[0] if dense else sparse[0]
+            dense_score = dense[1] if dense else -1.0
+            sparse_score = sparse[1] if sparse else 0.0
+            reciprocal_rank = (
+                (1 / (60 + dense[2]) if dense else 0.0)
+                + (1 / (60 + sparse[2]) if sparse else 0.0)
+            ) / (2 / 61)
+            lexical_score = score_lexical_match(
+                query_text,
+                f"{chunk.title} {chunk.section} {chunk.content}",
+            )
+            normalized_dense = max(0.0, min(1.0, (dense_score + 1.0) / 2.0))
+            score = (
+                normalized_dense * 0.25
+                + sparse_score * 0.25
+                + lexical_score * 0.20
+                + domain_match_score(query_text, chunk) * 0.20
+                + reciprocal_rank * 0.05
+                + phrase_match_score(query_text, chunk) * 0.05
+            )
+            results.append(
+                SearchResult(
+                    chunk=chunk,
+                    score=max(0.0, min(1.0, score)),
+                    dense_score=dense_score,
+                    sparse_score=sparse_score,
+                    lexical_score=lexical_score,
+                )
+            )
+        ranked = sorted(results, key=lambda result: (-result.score, result.chunk.chunk_id))
         diversified: list[SearchResult] = []
         source_counts: Counter[str] = Counter()
         for result in ranked:

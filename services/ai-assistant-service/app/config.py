@@ -34,6 +34,12 @@ class Settings:
     chunk_size: int
     chunk_overlap: int
     allow_hash_fallback: bool
+    enable_cross_encoder: bool = True
+    cross_encoder_model: str = "BAAI/bge-reranker-v2-m3"
+    cross_encoder_local_files_only: bool = True
+    max_concurrent_requests: int = 2
+    request_timeout_seconds: float = 90
+    synthesis_timeout_seconds: float = 25
 
     @classmethod
     def from_environment(cls) -> "Settings":
@@ -77,5 +83,17 @@ class Settings:
             top_k=max(1, min(10, int(os.getenv("AI_ASSISTANT_TOP_K", "5")))),
             chunk_size=chunk_size,
             chunk_overlap=chunk_overlap,
-            allow_hash_fallback=_as_bool(os.getenv("RAG_ALLOW_HASH_FALLBACK"), True),
+            allow_hash_fallback=_as_bool(os.getenv("RAG_ALLOW_HASH_FALLBACK"), not qdrant_url),
+            enable_cross_encoder=_as_bool(os.getenv("RAG_ENABLE_CROSS_ENCODER"), True),
+            cross_encoder_model=os.getenv(
+                "RAG_CROSS_ENCODER_MODEL",
+                "BAAI/bge-reranker-v2-m3",
+            ),
+            cross_encoder_local_files_only=_as_bool(
+                os.getenv("RAG_CROSS_ENCODER_LOCAL_FILES_ONLY"),
+                True,
+            ),
+            max_concurrent_requests=max(1, int(os.getenv("AI_ASSISTANT_MAX_CONCURRENT", "2"))),
+            request_timeout_seconds=max(1.0, float(os.getenv("AI_ASSISTANT_REQUEST_TIMEOUT", "90"))),
+            synthesis_timeout_seconds=max(1.0, float(os.getenv("RAG_SYNTHESIS_TIMEOUT", "25"))),
         )

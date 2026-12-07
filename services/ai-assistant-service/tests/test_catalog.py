@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import unittest
 
+import httpx
+
 from app.catalog import DynamicMartCatalogClient
 
 
@@ -87,6 +89,43 @@ class DynamicMartCatalogClientTest(unittest.TestCase):
         self.assertIsNone(
             DynamicMartCatalogClient._matching_category_id(categories, "nhà bếp"),
         )
+
+
+class DynamicMartCatalogLiveValuesTest(unittest.IsolatedAsyncioTestCase):
+    async def test_keyword_results_use_detail_price_and_availability(self) -> None:
+        catalog = DynamicMartCatalogClient("http://catalog.test/api/v1/catalog", "http://shop.test", 1)
+        await catalog.client.aclose()
+
+        def respond(request: httpx.Request) -> httpx.Response:
+            if request.url.path == "/api/v1/catalog/products":
+                return httpx.Response(200, json={"data": {"content": [{
+                    "id": "office-notebook",
+                    "name": "Sổ tay Paper Note",
+                    "inStock": True,
+                    "representativePrice": {"listPriceVnd": 289000, "salePriceVnd": 200000},
+                }]}})
+            self.assertEqual("/api/v1/catalog/products/id/office-notebook", request.url.path)
+            return httpx.Response(200, json={"data": {
+                "id": "office-notebook",
+                "slug": "so-tay",
+                "name": "Sổ tay Paper Note",
+                "variants": [{
+                    "status": "ACTIVE",
+                    "purchasable": available > 0,
+                    "inventory": {"availableQuantity": available},
+                    "price": {"listPriceVnd": 289000, "salePriceVnd": 269000},
+                }],
+            }})
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            catalog.client = client
+            for available in (7, 0):
+                with self.subTest(available=available):
+                    product, = await catalog.products_for_question("Tìm sản phẩm Sổ tay Paper Note")
+                    self.assertEqual(269000, product.price)
+                    self.assertEqual(289000, product.compare_at_price)
+                    self.assertEqual(available, product.stock_total)
+                    self.assertEqual(available > 0, product.in_stock)
 
 
 if __name__ == "__main__":

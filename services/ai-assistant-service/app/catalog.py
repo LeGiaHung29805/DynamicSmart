@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import unicodedata
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import quote
@@ -19,6 +20,15 @@ class CatalogSearch:
     sort: str
 
 
+_VARIANT_TERMS = re.compile(
+    r"\bsku\s*[:#]?\s*(?P<sku>[a-z0-9][a-z0-9_-]+)"
+    r"|\b(?:size|kích cỡ|kich co|cỡ)\s*[:#]?\s*(?P<size>xxxl|xxl|xl|xs|s|m|l|\d{2,3})\b"
+    r"|\b(?:màu|mau)\s+(?P<color>[\w ]{1,35}?)(?=\s+(?:size|kích cỡ|kich co|cỡ|sku|còn|con|"
+    r"hết|het|có|đang|giá|gia|bao nhiêu|bao nhieu|thì|không|khong|dưới|trên|từ|tối đa)\b|[!?.,;]|$)",
+    re.IGNORECASE,
+)
+
+
 class DynamicMartCatalogClient:
     """Read current public product data through Catalog Service, never its database."""
 
@@ -29,7 +39,7 @@ class DynamicMartCatalogClient:
     )
     _PRODUCT_TERMS = (
         "sản phẩm", "điện thoại", "laptop", "máy tính", "tablet", "tai nghe",
-        "đồng hồ", "tivi", "phone", "còn hàng", "giảm giá", "khuyến mãi", "giá bao nhiêu",
+        "đồng hồ", "tivi", "phone", "còn hàng", "hết hàng", "tồn kho", "giảm giá", "khuyến mãi", "giá bao nhiêu",
         "đồ văn phòng", "hàng văn phòng", "hàng về", "hàng cho", "hàng dùng cho",
     )
     _PRODUCT_ACTIONS = (
@@ -51,10 +61,11 @@ class DynamicMartCatalogClient:
         "các đồ dùng cho", "những đồ dùng cho",
         "các đồ về", "những đồ về", "các đồ cho", "những đồ cho",
         "cho tôi xem", "cho tôi", "hãy", "tìm kiếm", "tìm", "gợi ý", "sản phẩm",
-        "mặt hàng", "đang bán", "đang có", "còn hàng", "giảm giá", "khuyến mãi",
+        "mặt hàng", "đang bán", "đang có", "còn hàng", "hết hàng", "tồn kho", "giảm giá", "khuyến mãi", "mẫu", "bản",
         "giá bao nhiêu", "giá", "bao nhiêu", "có mẫu", "có loại", "có bán",
         "rẻ nhất", "giá thấp", "tăng dần", "đắt nhất", "giá cao", "giảm dần",
         "bán chạy", "mới nhất", "có", "nào", "không", "vậy",
+        "tim san pham", "con hang", "het hang", "ton kho", "gia bao nhieu", "khong",
     )
 
     def __init__(self, base_url: str, storefront_url: str, timeout_seconds: float):
@@ -66,7 +77,24 @@ class DynamicMartCatalogClient:
         if not self.is_product_question(question):
             return None
 
-        search = self.parse_search(question)
+        question = unicodedata.normalize("NFC", question)
+        variant_terms = self.variant_terms(question)
+        search = self.parse_search(_VARIANT_TERMS.sub(" ", question) if variant_terms else question)
+        if variant_terms:
+            keyword = search.keyword or variant_terms.get("sku")
+            if not keyword:
+                return []
+            products = await self._search(CatalogSearch(keyword, None, None, search.sort))
+            if search.keyword:
+                products = self._relevant_products(products, search.keyword)
+            product_ids = [str(item["id"]) for item in products if item.get("id")]
+            variants = await self.products_by_ids(product_ids[:6], variant_terms)
+            return [
+                product for product in variants
+                if (search.minimum_price_vnd is None or (product.price is not None and product.price >= search.minimum_price_vnd))
+                and (search.maximum_price_vnd is None or (product.price is not None and product.price <= search.maximum_price_vnd))
+            ]
+
         products = await self._search(search)
         if products and search.keyword:
             products = self._relevant_products(products, search.keyword)
@@ -76,7 +104,8 @@ class DynamicMartCatalogClient:
                 products = await self._search(search, category_id=category_id)
         if not products and search.keyword:
             products = await self._search(search, brand=search.keyword)
-        return [self._to_product(item) for item in products[:6]]
+        product_ids = [str(item["id"]) for item in products if item.get("id")]
+        return await self.products_by_ids(product_ids[:6])
 
     async def products_for_index(self) -> list[dict[str, Any]]:
         """Return all public product summaries enriched with category meaning."""
@@ -116,7 +145,9 @@ class DynamicMartCatalogClient:
                 break
         return products
 
-    async def products_by_ids(self, product_ids: list[str]) -> list[ProductInput]:
+    async def products_by_ids(
+        self, product_ids: list[str], variant_terms: dict[str, str] | None = None,
+    ) -> list[ProductInput]:
         async def fetch(product_id: str) -> ProductInput | None:
             response = await self.client.get(f"{self.base_url}/products/id/{product_id}")
             if response.status_code == 404:
@@ -124,10 +155,33 @@ class DynamicMartCatalogClient:
             response.raise_for_status()
             payload = response.json()
             item = payload.get("data") if isinstance(payload, dict) else None
-            return self._to_product_detail(item) if isinstance(item, dict) else None
+            return self._to_product_detail(item, variant_terms) if isinstance(item, dict) else None
 
         resolved = await asyncio.gather(*(fetch(product_id) for product_id in product_ids))
         return [product for product in resolved if product is not None]
+
+    async def alternative_variants(self, product: ProductInput, question: str) -> list[ProductInput]:
+        if not product.id or not product.variant_id:
+            return []
+        response = await self.client.get(f"{self.base_url}/products/id/{product.id}")
+        if response.status_code == 404:
+            return []
+        response.raise_for_status()
+        item = response.json()["data"]
+        search = self.parse_search(question)
+        alternatives: list[ProductInput] = []
+        for variant in item.get("variants", []):
+            if variant["id"] == product.variant_id or not variant.get("sku") or not variant.get("purchasable"):
+                continue
+            card = self._to_product_detail({**item, "variants": [variant]}, {"sku": variant["sku"].casefold()})
+            if not card or not card.in_stock or card.price is None:
+                continue
+            if search.minimum_price_vnd is not None and card.price < search.minimum_price_vnd:
+                continue
+            if search.maximum_price_vnd is not None and card.price > search.maximum_price_vnd:
+                continue
+            alternatives.append(card)
+        return sorted(alternatives, key=lambda item: item.price or 0)[:5]
 
     @staticmethod
     def product_document_text(item: dict[str, Any]) -> str:
@@ -145,6 +199,8 @@ class DynamicMartCatalogClient:
         normalized = question.casefold()
         if cls.is_policy_question(question):
             return False
+        if cls.variant_terms(question):
+            return True
         if any(term in normalized for term in cls._PRODUCT_TERMS):
             return True
         return any(term in normalized for term in cls._PRODUCT_ACTIONS)
@@ -258,7 +314,47 @@ class DynamicMartCatalogClient:
 
     @staticmethod
     def _searchable_text(value: str) -> str:
-        return " ".join(re.sub(r"[^\w]+", " ", value.casefold(), flags=re.UNICODE).split())
+        normalized = unicodedata.normalize("NFD", value.casefold()).replace("đ", "d")
+        normalized = "".join(character for character in normalized if not unicodedata.combining(character))
+        return " ".join(re.sub(r"[^\w]+", " ", normalized, flags=re.UNICODE).split())
+
+    @staticmethod
+    def variant_terms(question: str) -> dict[str, str]:
+        terms: dict[str, str] = {}
+        for match in _VARIANT_TERMS.finditer(unicodedata.normalize("NFC", question)):
+            for field, value in match.groupdict().items():
+                if value and value.strip().casefold() not in {"gì", "nào"}:
+                    terms[field] = value.strip().casefold()
+        return terms
+
+    @classmethod
+    def _matches_variant(cls, variant: dict[str, Any], terms: dict[str, str]) -> bool:
+        if "sku" in terms and str(variant.get("sku") or "").casefold() != terms["sku"]:
+            return False
+        name_parts = {
+            re.sub(r"^(mau|size|kich co|co) ", "", cls._searchable_text(part))
+            for part in re.split(r"[·/,|]", str(variant.get("name") or ""))
+        }
+        codes = {"color": {"COLOR", "COLOUR"}, "size": {"SIZE", "APPAREL_SIZE"}}
+        names = {"color": {"mau", "mau sac"}, "size": {"size", "co", "kich co"}}
+        for field in ("color", "size"):
+            if field not in terms:
+                continue
+            values: set[str] = set()
+            for attribute in variant.get("attributes") or []:
+                if (
+                    str(attribute.get("attributeCode") or "").upper() not in codes[field]
+                    and cls._searchable_text(str(attribute.get("attributeName") or "")) not in names[field]
+                ):
+                    continue
+                value = attribute.get("value")
+                if isinstance(value, dict):
+                    values.update(cls._searchable_text(str(value[key])) for key in ("label", "code") if value.get(key))
+                elif isinstance(value, (str, int)):
+                    values.add(cls._searchable_text(str(value)))
+            if cls._searchable_text(terms[field]) not in (values or name_parts):
+                return False
+        return True
 
     @classmethod
     def _relevant_products(cls, products: list[dict[str, Any]], keyword: str) -> list[dict[str, Any]]:
@@ -278,35 +374,17 @@ class DynamicMartCatalogClient:
                 relevant.append(product)
         return relevant
 
-    def _to_product(self, item: dict[str, Any]) -> ProductInput:
-        price = item.get("representativePrice") or {}
-        sale_price = price.get("salePriceVnd")
-        list_price = price.get("listPriceVnd")
-        category = item.get("category") or {}
-        image = item.get("primaryImage") or {}
-        slug = str(item.get("slug") or "")
-        description = str(item.get("shortDescription") or "").strip()
-        category_name = str(category.get("name") or "Sản phẩm")
-        detail = f"{category_name} · {description}" if description else category_name
-        return ProductInput(
-            id=item.get("id"),
-            slug=slug,
-            name=str(item.get("name") or slug),
-            detail=detail[:500],
-            url=f"{self.storefront_url}/products/{quote(slug)}",
-            image_url=image.get("imageUrl"),
-            price=int(sale_price if sale_price is not None else list_price) if (sale_price is not None or list_price is not None) else None,
-            compare_at_price=int(list_price) if sale_price is not None and list_price is not None else None,
-            discount_percentage=int(price.get("directSalePercent") or 0),
-            stock_total=0,
-            in_stock=item.get("inStock") is True,
-        )
-
-    def _to_product_detail(self, item: dict[str, Any]) -> ProductInput:
+    def _to_product_detail(
+        self, item: dict[str, Any], variant_terms: dict[str, str] | None = None,
+    ) -> ProductInput | None:
         variants = [
             variant for variant in (item.get("variants") or [])
             if isinstance(variant, dict) and variant.get("status") == "ACTIVE"
         ]
+        if variant_terms:
+            variants = [variant for variant in variants if self._matches_variant(variant, variant_terms)]
+            if len(variants) != 1:
+                return None
         purchasable = [variant for variant in variants if variant.get("purchasable") is True]
         candidates = purchasable or variants
 
@@ -331,12 +409,22 @@ class DynamicMartCatalogClient:
         description = str(item.get("shortDescription") or "").strip()
         category_name = str(category.get("name") or "Sản phẩm")
         slug = str(item.get("slug") or "")
+        detail = f"{category_name} · {description}" if description else category_name
+        variant_id = str(representative["id"]) if variant_terms else None
+        sku = representative.get("sku") if variant_terms else None
+        url = f"{self.storefront_url}/products/{quote(slug)}"
+        if variant_terms:
+            name = representative.get("name") or sku
+            detail = f"Biến thể {name} · {sku} · {detail}"
+            url += f"?variant={quote(variant_id, safe='')}"
         return ProductInput(
             id=item.get("id"),
             slug=slug,
+            variant_id=variant_id,
+            sku=sku,
             name=str(item.get("name") or slug),
-            detail=(f"{category_name} · {description}" if description else category_name)[:500],
-            url=f"{self.storefront_url}/products/{quote(slug)}",
+            detail=detail[:500],
+            url=url,
             image_url=primary_image.get("imageUrl"),
             price=int(sale_price if sale_price is not None else list_price)
             if sale_price is not None or list_price is not None else None,

@@ -10,6 +10,8 @@ class ProductInput(BaseModel):
 
     id: int | str | None = None
     slug: str | None = None
+    variant_id: str | None = None
+    sku: str | None = None
     name: str = Field(min_length=1, max_length=255)
     detail: str | None = Field(default=None, max_length=500)
     url: str
@@ -73,12 +75,22 @@ class Citation(BaseModel):
     score: float = Field(ge=-1, le=1)
 
 
+class GroundedClaim(BaseModel):
+    text: str
+    source: str
+    chunk_id: str
+
+
 class ChatResponse(BaseModel):
     reply: str
     intent: str
     query: str
     products: list[dict[str, Any]]
     citations: list[Citation] = Field(default_factory=list)
+    claims: list[GroundedClaim] = Field(default_factory=list)
+    answer_mode: Literal[
+        "product", "catalog_unavailable", "extractive", "generated", "extractive_fallback", "no_evidence", "blocked"
+    ] = "extractive"
 
 
 class HealthResponse(BaseModel):
@@ -89,4 +101,6 @@ class HealthResponse(BaseModel):
     llm_synthesis: bool
     vector_store: str
     vector_store_mode: str
+    reranker_status: str
+    reranker_model: str
     tenants: dict[str, int]

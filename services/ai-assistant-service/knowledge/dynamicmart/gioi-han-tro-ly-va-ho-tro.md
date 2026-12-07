@@ -28,6 +28,6 @@ Trợ lý không thực hiện đăng nhập, đặt hàng, thanh toán, hủy �
 
 Không gửi mật khẩu, mã OTP, access token, refresh token, cookie, dữ liệu thẻ, khóa API hoặc chữ ký thanh toán cho chatbot. Với dữ liệu cá nhân như địa chỉ và đơn hàng, khách chỉ sử dụng màn hình tài khoản được bảo vệ.
 
-Nếu câu hỏi không có trong nguồn, trợ lý phải nói rõ chưa đủ thông tin thay vì đoán. Các chính sách chưa được dự án công bố, như thời hạn đổi trả cụ thể, không được tự tạo thành câu trả lời.
+Nếu câu hỏi không có trong nguồn, trợ lý phải nói rõ chưa đủ thông tin. Với thời hạn và điều kiện đổi trả, trợ lý dựa vào tài liệu Chính sách đổi trả tại DynamicMart.
 
 Khách cần liên hệ hỗ trợ nhân viên khi gặp giao dịch bị trừ tiền nhưng chưa ghi nhận, cần xử lý ngoại lệ của đơn, khiếu nại giao nhận, đổi trả hoặc vấn đề tài khoản. Hãy cung cấp thông tin tối thiểu cần thiết qua kênh đã xác thực.

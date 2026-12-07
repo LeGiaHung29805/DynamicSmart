@@ -19,6 +19,8 @@ public class ApiGatewayApplication {
 
 	private static boolean hasExplicitServerPort(String[] args) {
 		if (System.getProperty("server.port") != null) return true;
+		String configuredPort = System.getenv("SERVER_PORT");
+		if (configuredPort != null && !configuredPort.isBlank()) return true;
 		for (String arg : args) {
 			if (arg.startsWith("--server.port=")) return true;
 		}

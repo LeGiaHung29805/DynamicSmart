@@ -6,12 +6,39 @@ from pathlib import Path
 
 from app.rag.embeddings import HashEmbeddingProvider
 from app.rag.loader import DirectoryDocumentLoader
+from app.rag.retrieval import BM25Index, classify_domains, confidence_is_sufficient
 from app.rag.splitter import RecursiveTextSplitter
 from app.rag.store import QdrantVectorStore, score_lexical_match
 from app.rag.types import Chunk, Document
 
 
 class RagPipelineTest(unittest.IsolatedAsyncioTestCase):
+    def test_voucher_limit_is_not_a_question_about_the_assistant(self) -> None:
+        self.assertEqual({"promotion"}, classify_domains("Voucher có giới hạn giá trị đơn tối thiểu không?"))
+        self.assertEqual({"assistant"}, classify_domains("Bạn có giới hạn gì?"))
+
+    def test_dense_or_reranker_score_cannot_rescue_an_off_topic_answer(self) -> None:
+        from app.rag.types import Chunk, SearchResult
+
+        hit = SearchResult(
+            Chunk("dynamicmart", "cod", "payment.md", "Thanh toán", "Với COD, việc thu tiền được ghi nhận khi giao hàng."),
+            score=0.95,
+            dense_score=0.91,
+            rerank_score=0.99,
+        )
+        self.assertFalse(confidence_is_sufficient([hit], "Thủ đô của Canada là gì?"))
+        self.assertTrue(confidence_is_sufficient([hit], "Có thanh toán COD không?"))
+
+    def test_unrecognized_topics_need_exact_anchors_and_diacritics(self) -> None:
+        from app.rag.types import Chunk, SearchResult
+
+        hit = SearchResult(
+            Chunk("dynamicmart", "shipping", "shipping.md", "Giao hàng", "Tỉnh/Thành phố, sản phẩm và phí giao hàng thường được hiển thị cùng nhau."),
+            score=0.8,
+        )
+        self.assertFalse(confidence_is_sufficient([hit], "Ở Canada thành phố nào là thủ đô?"))
+        self.assertFalse(confidence_is_sufficient([hit], "Cách trồng cà chua trên sân thượng?"))
+
     def test_loader_separates_documents_by_tenant(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -55,6 +82,33 @@ class RagPipelineTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([chunk.chunk_id for chunk in first], [chunk.chunk_id for chunk in second])
         self.assertTrue(all(len(chunk.content) <= 220 for chunk in first))
         self.assertTrue(all(not chunk.content.startswith("oạn") for chunk in first))
+
+    def test_markdown_splitter_does_not_mix_sections(self) -> None:
+        document = Document(
+            "dynamicmart",
+            "policy.md",
+            "Chính sách",
+            "# Đơn hàng\n\nChỉ hủy đơn đang chờ xử lý.\n\n# Thanh toán\n\nCOD trả khi nhận hàng.",
+        )
+
+        chunks = RecursiveTextSplitter(200, 20).split_documents([document])
+
+        self.assertEqual(["Đơn hàng", "Thanh toán"], [chunk.section for chunk in chunks])
+        self.assertNotIn("COD", chunks[0].content)
+
+    def test_domain_router_distinguishes_order_from_payment(self) -> None:
+        self.assertEqual({"order"}, classify_domains("Khi nào tôi được hủy đơn hàng?"))
+        self.assertEqual({"payment"}, classify_domains("Có thể thanh toán COD không?"))
+
+    def test_bm25_finds_relevant_chunk_when_dense_scores_are_equal(self) -> None:
+        chunks = [
+            Chunk("dynamicmart", "1", "orders.md", "Đơn hàng", "Khách có thể hủy đơn chờ xử lý."),
+            Chunk("dynamicmart", "2", "payment.md", "Thanh toán", "Khách thanh toán bằng COD."),
+        ]
+
+        hits = BM25Index(chunks).search("điều kiện hủy đơn", 2)
+
+        self.assertEqual("orders.md", hits[0].chunk.source)
 
     async def test_hash_embedding_and_qdrant_retrieval_are_tenant_scoped(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -181,6 +235,20 @@ class RagPipelineTest(unittest.IsolatedAsyncioTestCase):
 
             self.assertLessEqual(sum(result.chunk.source == "payment.md" for result in results), 2)
             self.assertIn("orders.md", {result.chunk.source for result in results})
+
+    def test_hybrid_reranker_rejects_unrelated_policy_chunk(self) -> None:
+        store = QdrantVectorStore("test_confidence")
+        chunks = [
+            Chunk("dynamicmart", "1", "payment.md", "Thanh toán", "Khách thanh toán bằng COD."),
+            Chunk("dynamicmart", "2", "orders.md", "Đơn hàng", "Khách hủy đơn khi chờ xử lý."),
+        ]
+        store.replace_tenant("dynamicmart", chunks, [[1.0, 0.0], [1.0, 0.0]], "test")
+
+        results = store.search("dynamicmart", [1.0, 0.0], 2, "Tôi hủy đơn khi nào?")
+
+        self.assertEqual("orders.md", results[0].chunk.source)
+        self.assertTrue(confidence_is_sufficient(results, "Tôi hủy đơn khi nào?"))
+        store.close()
 
 
 if __name__ == "__main__":

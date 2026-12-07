@@ -38,9 +38,8 @@ public class GatewaySecurityConfig {
                                 "/api/v1/payments/zalopay/callback",
                                 "/api/v1/payments/payos/webhook",
                                 "/api/v1/payments/sepay/webhook",
-                                "/api/v1/assistant/chat",
-                                "/api/v1/assistant/chat/stream",
                                 "/api/v1/cart/promotions/prices/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/assistant/chat", "/api/v1/assistant/chat/stream").permitAll()
                         // Dịch vụ đích xác thực lại các route nội bộ bằng X-Internal-Api-Key.
                         .requestMatchers(HttpMethod.POST,
                                 "/api/v1/payments/order-context",
@@ -105,7 +104,7 @@ public class GatewaySecurityConfig {
         }
         config.setAllowedOrigins(allowedOrigins);
         config.setAllowedMethods(java.util.List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        config.setAllowedHeaders(java.util.List.of("Authorization", "Content-Type", "Idempotency-Key", "X-Correlation-Id"));
+        config.setAllowedHeaders(java.util.List.of("Accept", "Authorization", "Content-Type", "Idempotency-Key", "X-Correlation-Id"));
         config.setExposedHeaders(java.util.List.of("X-Correlation-Id"));
         config.setAllowCredentials(true);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

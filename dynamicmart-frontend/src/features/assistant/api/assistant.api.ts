@@ -1,4 +1,3 @@
-import { apiClient } from "@/lib/api/client";
 import { getApiBaseUrl, getApiFallbackUrl } from "@/lib/api/config";
 
 export type AssistantCitation = {
@@ -11,6 +10,8 @@ export type AssistantCitation = {
 export type AssistantProduct = {
   id?: string | null;
   slug?: string | null;
+  variant_id?: string | null;
+  sku?: string | null;
   name: string;
   detail?: string | null;
   url: string;
@@ -28,6 +29,7 @@ export type AssistantResponse = {
   query: string;
   products: AssistantProduct[];
   citations: AssistantCitation[];
+  answer_mode?: "product" | "catalog_unavailable" | "extractive" | "generated" | "extractive_fallback" | "no_evidence" | "blocked";
 };
 
 export type AssistantHistoryTurn = {
@@ -39,39 +41,39 @@ type StreamEvent =
   | { type: "token" | "replace"; content: string }
   | { type: "result" | "done"; data: AssistantResponse };
 
-function streamUrls(): string[] {
+function assistantUrls(path: string): string[] {
   const baseUrl = getApiBaseUrl();
   const fallbackUrl = getApiFallbackUrl(baseUrl);
-  const directChatUrl = process.env.NEXT_PUBLIC_AI_ASSISTANT_URL
-    ?? "http://127.0.0.1:8001/api/v1/assistant/chat";
   return [
-    `${baseUrl}/api/v1/assistant/chat/stream`,
-    ...(fallbackUrl ? [`${fallbackUrl}/api/v1/assistant/chat/stream`] : []),
-    directChatUrl.replace(/\/chat\/?$/, "/chat/stream"),
+    `${baseUrl}${path}`,
+    ...(fallbackUrl ? [`${fallbackUrl}${path}`] : []),
   ].filter((url, index, urls) => urls.indexOf(url) === index);
 }
 
-async function openStream(payload: object): Promise<Response> {
+async function requestAssistant(path: string, accept: string, payload: object): Promise<Response> {
   let lastError: unknown;
-  for (const url of streamUrls()) {
+  for (const url of assistantUrls(path)) {
+    let response: Response;
     try {
-      const response = await fetch(url, {
+      response = await fetch(url, {
         method: "POST",
-        // Chatbot là endpoint public; không gửi cookie để direct fallback dùng CORS wildcard an toàn.
         credentials: "omit",
         headers: {
-          Accept: "application/x-ndjson",
+          Accept: accept,
           "Content-Type": "application/json",
         },
         body: JSON.stringify(payload),
       });
-      if (response.ok && response.body) return response;
-      lastError = new Error(`AI assistant stream error ${response.status}`);
     } catch (error) {
       lastError = error;
+      continue;
     }
+    if (response.ok && response.headers.get("content-type")?.includes(accept)) return response;
+    lastError = new Error(`AI assistant HTTP ${response.status}`);
+    await response.body?.cancel();
+    if (![403, 404, 405].includes(response.status)) throw lastError;
   }
-  throw lastError ?? new Error("Không thể kết nối luồng AI assistant.");
+  throw lastError ?? new Error("Không thể kết nối AI Assistant.");
 }
 
 export const assistantApi = {
@@ -83,31 +85,18 @@ export const assistantApi = {
       history: history.slice(-10),
     };
 
-    try {
-      return await apiClient.post<AssistantResponse>("/api/v1/assistant/chat", payload);
-    } catch {
-      // Tự động thử kết nối trực tiếp vào dịch vụ AI Assistant nếu API Gateway gặp lỗi chuyển tiếp
-      const directUrl = process.env.NEXT_PUBLIC_AI_ASSISTANT_URL ?? "http://127.0.0.1:8001/api/v1/assistant/chat";
-      const res = await fetch(directUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      if (!res.ok) {
-        throw new Error(`AI assistant error ${res.status}`);
-      }
-      return (await res.json()) as AssistantResponse;
-    }
+    const response = await requestAssistant("/api/v1/assistant/chat", "application/json", payload);
+    return (await response.json()) as AssistantResponse;
   },
 
   askStream: async (
     message: string,
     history: AssistantHistoryTurn[],
-    onText: (content: string, replace: boolean) => void,
   ): Promise<AssistantResponse> => {
     const payload = { tenant: "dynamicmart", message, products: [], history: history.slice(-10) };
-    const response = await openStream(payload);
-    const reader = response.body!.getReader();
+    const response = await requestAssistant("/api/v1/assistant/chat/stream", "application/x-ndjson", payload);
+    if (!response.body) throw new Error("AI Assistant trả về nội dung rỗng.");
+    const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
     let result: AssistantResponse | undefined;
@@ -115,8 +104,6 @@ export const assistantApi = {
     const consume = (line: string) => {
       if (!line.trim()) return;
       const event = JSON.parse(line) as StreamEvent;
-      if (event.type === "token") onText(event.content, false);
-      if (event.type === "replace") onText(event.content, true);
       if (event.type === "result" || event.type === "done") result = event.data;
     };
 

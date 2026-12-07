@@ -18,10 +18,16 @@ class Chunk:
     source: str
     title: str
     content: str
+    section: str = ""
+    domain: str = "general"
 
 
 @dataclass(frozen=True)
 class SearchResult:
     chunk: Chunk
     score: float
+    dense_score: float = 0.0
+    sparse_score: float = 0.0
+    lexical_score: float = 0.0
+    rerank_score: float = 0.0
 

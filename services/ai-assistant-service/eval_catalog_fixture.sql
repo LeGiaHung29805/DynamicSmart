@@ -1,0 +1,48 @@
+-- Run with psql -v ON_ERROR_STOP=1 against the isolated test database.
+BEGIN;
+DO $$
+BEGIN
+  IF current_database() <> 'dynamicmart_catalog_regression' THEN
+    RAISE EXCEPTION 'Catalog regression fixture requires its isolated database';
+  END IF;
+END $$;
+
+INSERT INTO categories (id, code, name, slug)
+VALUES ('e1000000-0000-4000-8000-000000000001', 'EDGE-APPAREL', 'Thời trang thử nghiệm', 'edge-apparel')
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO products (id, category_id, name, slug, short_description, status, published_at)
+VALUES ('e3000000-0000-4000-8000-000000000001', 'e1000000-0000-4000-8000-000000000001',
+        'Áo thun Canvas QA', 'ao-thun-canvas-qa', 'Áo thun dùng để kiểm thử giá và tồn kho biến thể.', 'ACTIVE', now())
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO product_variants (id, product_id, sku, name, price_vnd, weight_grams, sort_order)
+VALUES
+  ('e4000000-0000-4000-8000-000000000001', 'e3000000-0000-4000-8000-000000000001', 'CANVAS-BLK-M', 'Đen · M', 219000, 250, 1),
+  ('e4000000-0000-4000-8000-000000000002', 'e3000000-0000-4000-8000-000000000001', 'CANVAS-WHT-M', 'Trắng · M', 239000, 250, 2),
+  ('e4000000-0000-4000-8000-000000000003', 'e3000000-0000-4000-8000-000000000001', 'CANVAS-BLK-L', 'Đen · L', 259000, 250, 3)
+ON CONFLICT (id) DO UPDATE SET price_vnd = EXCLUDED.price_vnd;
+
+INSERT INTO attributes (id, code, name, data_type)
+VALUES
+  ('e2000000-0000-4000-8000-000000000001', 'COLOR', 'Màu sắc', 'TEXT'),
+  ('e2000000-0000-4000-8000-000000000002', 'SIZE', 'Kích cỡ', 'TEXT')
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO variant_attribute_values (id, variant_id, attribute_id, value_json)
+VALUES
+  ('e5000000-0000-4000-8000-000000000001', 'e4000000-0000-4000-8000-000000000001', 'e2000000-0000-4000-8000-000000000001', '"Đen"'),
+  ('e5000000-0000-4000-8000-000000000002', 'e4000000-0000-4000-8000-000000000001', 'e2000000-0000-4000-8000-000000000002', '"M"'),
+  ('e5000000-0000-4000-8000-000000000003', 'e4000000-0000-4000-8000-000000000002', 'e2000000-0000-4000-8000-000000000001', '"Trắng"'),
+  ('e5000000-0000-4000-8000-000000000004', 'e4000000-0000-4000-8000-000000000002', 'e2000000-0000-4000-8000-000000000002', '"M"'),
+  ('e5000000-0000-4000-8000-000000000005', 'e4000000-0000-4000-8000-000000000003', 'e2000000-0000-4000-8000-000000000001', '"Đen"'),
+  ('e5000000-0000-4000-8000-000000000006', 'e4000000-0000-4000-8000-000000000003', 'e2000000-0000-4000-8000-000000000002', '"L"')
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO inventory_items (variant_id, on_hand_qty, reserved_qty)
+VALUES
+  ('e4000000-0000-4000-8000-000000000001', 0, 0),
+  ('e4000000-0000-4000-8000-000000000002', 12, 3),
+  ('e4000000-0000-4000-8000-000000000003', 5, 0)
+ON CONFLICT (variant_id) DO UPDATE SET on_hand_qty = EXCLUDED.on_hand_qty, reserved_qty = EXCLUDED.reserved_qty;
+COMMIT;

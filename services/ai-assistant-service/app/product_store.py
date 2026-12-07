@@ -30,7 +30,7 @@ class ProductVectorStore:
     def __init__(self, collection_name: str, url: str | None, api_key: str | None):
         self.collection_name = collection_name
         if url:
-            self.client = QdrantClient(url=url, api_key=api_key)
+            self.client = QdrantClient(url=url, api_key=api_key, timeout=5)
             self.mode = "server"
         else:
             self.client = QdrantClient(":memory:")

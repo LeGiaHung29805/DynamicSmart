@@ -16,9 +16,12 @@ class RecursiveTextSplitter:
     def split_documents(self, documents: list[Document]) -> list[Chunk]:
         chunks: list[Chunk] = []
         for document in documents:
-            for index, content in enumerate(self._split(document.content)):
+            indexed_chunks: list[tuple[str, str]] = []
+            for section, section_content in self._sections(document.content):
+                indexed_chunks.extend((section, content) for content in self._split(section_content))
+            for index, (section, content) in enumerate(indexed_chunks):
                 digest = hashlib.sha256(
-                    f"{document.tenant}|{document.source}|{index}|{content}".encode("utf-8")
+                    f"{document.tenant}|{document.source}|{section}|{index}|{content}".encode("utf-8")
                 ).hexdigest()
                 chunks.append(
                     Chunk(
@@ -27,9 +30,37 @@ class RecursiveTextSplitter:
                         source=document.source,
                         title=document.title,
                         content=content,
+                        section=section,
                     )
                 )
         return chunks
+
+    @staticmethod
+    def _sections(text: str) -> list[tuple[str, str]]:
+        """Keep Markdown heading paths so unrelated sections never share a chunk."""
+        if not re.search(r"(?m)^#{1,6}\s+", text):
+            return [("", text)]
+        sections: list[tuple[str, str]] = []
+        headings: list[str] = []
+        body: list[str] = []
+
+        def flush() -> None:
+            content = "\n".join(body).strip()
+            if content:
+                sections.append((" > ".join(headings), content))
+
+        for line in text.splitlines():
+            match = re.match(r"^(#{1,6})\s+(.+?)\s*$", line)
+            if not match:
+                body.append(line)
+                continue
+            flush()
+            body = []
+            level = len(match.group(1))
+            headings = headings[: level - 1]
+            headings.append(match.group(2).strip())
+        flush()
+        return sections or [("", text)]
 
     def _split(self, text: str) -> list[str]:
         normalized = "\n".join(line.rstrip() for line in text.splitlines()).strip()

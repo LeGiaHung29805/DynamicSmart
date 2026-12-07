@@ -10,6 +10,7 @@ type Message = {
   role: "assistant" | "customer";
   content: string;
   products?: AssistantProduct[];
+  excludedFromHistory?: boolean;
 };
 
 const suggestions = [
@@ -47,10 +48,12 @@ export function AssistantWidget() {
     if (question.length < 2 || busy) return;
 
     const history: AssistantHistoryTurn[] = messages
-      .filter((item) => item.id !== "welcome" && item.content.trim())
+      .filter((item) => item.id !== "welcome" && !item.excludedFromHistory && item.content.trim())
       .slice(-10)
       .map((item) => {
-        const productNames = item.products?.map((product) => product.name).filter(Boolean) ?? [];
+        const productNames = item.products?.map((product) =>
+          product.sku ? `${product.name} (SKU ${product.sku})` : product.name,
+        ).filter(Boolean) ?? [];
         const productContext = productNames.length > 0
           ? ` Sản phẩm đã hiển thị: ${productNames.join(", ")}.`
           : "";
@@ -60,9 +63,10 @@ export function AssistantWidget() {
         };
       });
 
+    const questionId = crypto.randomUUID();
     setMessages((current) => [
       ...current,
-      { id: crypto.randomUUID(), role: "customer", content: question },
+      { id: questionId, role: "customer", content: question },
     ]);
     setMessage("");
     setError("");
@@ -74,18 +78,22 @@ export function AssistantWidget() {
     ]);
 
     try {
-      const response = await assistantApi.askStream(question, history, (content, replace) => {
-        setMessages((current) => current.map((item) => item.id === answerId
-          ? { ...item, content: replace ? content : item.content + content }
-          : item));
-      });
-      setMessages((current) => current.map((item) => item.id === answerId
-        ? {
+      const response = await assistantApi.askStream(question, history);
+      const blocked = response.answer_mode === "blocked";
+      setMessages((current) => current.map((item) => {
+        if (blocked && item.id === questionId) {
+          return { ...item, content: "[Nội dung đã được ẩn]", excludedFromHistory: true };
+        }
+        if (item.id === answerId) {
+          return {
             ...item,
             content: response.reply,
             products: response.products,
-          }
-        : item));
+            excludedFromHistory: blocked,
+          };
+        }
+        return item;
+      }));
     } catch {
       const text = "Trợ lý đang tạm thời không phản hồi. Vui lòng thử lại sau.";
       setError(text);
@@ -141,7 +149,7 @@ export function AssistantWidget() {
                     <div className="mt-3 space-y-2 border-t border-slate-200 pt-3">
                       {item.products.slice(0, 6).map((product) => (
                         <a
-                          key={product.id ?? product.url}
+                          key={product.variant_id ?? product.id ?? product.url}
                           className="flex gap-3 rounded-xl border border-slate-200 bg-white p-2.5 transition hover:border-emerald-300 hover:bg-emerald-50/50"
                           href={product.url}
                         >
@@ -159,7 +167,11 @@ export function AssistantWidget() {
                               {product.price !== null && product.price !== undefined ? <b className="text-emerald-800">{formatVnd(product.price)}</b> : null}
                               {product.compare_at_price !== null && product.compare_at_price !== undefined ? <del className="text-xs text-slate-400">{formatVnd(product.compare_at_price)}</del> : null}
                             </span>
-                            <span className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-emerald-700"><PackageCheck className="size-3.5" /> Còn hàng</span>
+                            {product.in_stock ? (
+                              <span className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-emerald-700"><PackageCheck className="size-3.5" /> Còn hàng</span>
+                            ) : (
+                              <span className="mt-1 inline-block text-xs font-semibold text-slate-600">Hết hàng</span>
+                            )}
                           </span>
                         </a>
                       ))}
